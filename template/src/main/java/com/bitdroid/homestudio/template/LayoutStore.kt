@@ -17,7 +17,7 @@ class LayoutStore(private val ctx: Context, private val d: Design) {
     private val prefs get() = ctx.getSharedPreferences("layout", 0)
 
     init {
-        val stamp = d.raw.hashCode().toString()
+        val stamp = d.baseRaw.hashCode().toString()
         val saved = prefs.getString("layout", null)
         if (saved != null && prefs.getString("stamp", null) == stamp) {
             try { load(JSONObject(saved)) } catch (e: Exception) { fromDesign() }
@@ -28,7 +28,7 @@ class LayoutStore(private val ctx: Context, private val d: Design) {
         }
     }
 
-    private fun fromDesign() {
+    fun fromDesign() {
         var i = 0
         for (pkg in d.homeApps) {
             val page = i / cellsPerPage
@@ -41,16 +41,41 @@ class LayoutStore(private val ctx: Context, private val d: Design) {
 
     private fun load(j: JSONObject) {
         val pages = j.getJSONArray("home")
-        for (p in 0 until minOf(pages.length(), d.pages)) {
-            val a = pages.getJSONArray(p)
-            for (c in 0 until minOf(a.length(), cellsPerPage)) home[p][c] = a.optString(c, "").ifBlank { null }
+        val sameShape = j.optInt("cols", -1) == d.columns && j.optInt("rows", -1) == d.rows && j.optInt("pages", -1) == d.pages
+        if (sameShape) {
+            for (p in 0 until minOf(pages.length(), d.pages)) {
+                val a = pages.getJSONArray(p)
+                for (c in 0 until minOf(a.length(), cellsPerPage)) home[p][c] = a.optString(c, "").ifBlank { null }
+            }
+        } else {
+            // Grid size changed in Settings: keep the same order, reflow into the new grid.
+            val all = ArrayList<String>()
+            for (p in 0 until pages.length()) {
+                val a = pages.getJSONArray(p)
+                for (c in 0 until a.length()) a.optString(c, "").takeIf { it.isNotBlank() }?.let { all.add(it) }
+            }
+            all.take(cellsPerPage * d.pages).forEachIndexed { i, pkg -> home[i / cellsPerPage][i % cellsPerPage] = pkg }
         }
         val dk = j.getJSONArray("dock")
-        for (k in 0 until minOf(dk.length(), d.dockCount)) dock[k] = dk.optString(k, "").ifBlank { null }
+        if (dk.length() == d.dockCount) {
+            for (k in 0 until d.dockCount) dock[k] = dk.optString(k, "").ifBlank { null }
+        } else {
+            val all = (0 until dk.length()).mapNotNull { dk.optString(it, "").ifBlank { null } }
+            all.take(d.dockCount).forEachIndexed { k, pkg -> dock[k] = pkg }
+        }
+    }
+
+    /** Back to the Studio design's app placement. */
+    fun resetLayout() {
+        for (p in home.indices) for (c in 0 until cellsPerPage) home[p][c] = null
+        for (k in dock.indices) dock[k] = null
+        fromDesign()
+        save()
     }
 
     fun save() {
         val j = JSONObject()
+        j.put("cols", d.columns); j.put("rows", d.rows); j.put("pages", d.pages)
         j.put("home", JSONArray().apply { home.forEach { page -> put(JSONArray(page.map { it ?: "" })) } })
         j.put("dock", JSONArray(dock.map { it ?: "" }))
         prefs.edit().putString("layout", j.toString()).apply()

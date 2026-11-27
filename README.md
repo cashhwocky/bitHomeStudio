@@ -26,4 +26,5 @@ Made by Alex Desrosier for bitDroid.
 ## On the phone
 Long-press any app → drag it anywhere on the grid or dock. Hold it at the screen edge to move it to another page.
 Drop it on **Remove** or **App info**. Long-press an empty spot to rearrange. Drag apps out of the drawer onto the home screen.
+Every launcher has its own **Settings** (gear in the app drawer, or long-press empty space → Settings): change the look, clock, grid, icons, dock, drawer keyboard and gestures right on the phone, no rebuild needed.
 If the launcher ever hits an error it shows it on screen instead of going black.

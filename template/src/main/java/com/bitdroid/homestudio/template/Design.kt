@@ -5,8 +5,7 @@ import android.graphics.Color
 import org.json.JSONObject
 
 /** The design baked into this launcher by bitHome Studio (assets/design.json). Keys match studio/Design.kt. */
-class Design(j: JSONObject) {
-    val raw: String = j.toString()
+class Design(j: JSONObject, val baseRaw: String = j.toString()) {
 
     val name = j.optString("name", "bitHome")
 
@@ -61,10 +60,16 @@ class Design(j: JSONObject) {
     val darkText: Boolean get() = Color.luminance(textColor) < 0.5f
 
     companion object {
-        fun load(ctx: Context): Design = try {
-            Design(JSONObject(ctx.assets.open("design.json").bufferedReader().use { it.readText() }))
-        } catch (e: Exception) {
-            Design(JSONObject())
+        /** Studio's design, with anything changed in this launcher's Settings on top. */
+        fun load(ctx: Context): Design {
+            val base = try {
+                JSONObject(ctx.assets.open("design.json").bufferedReader().use { it.readText() })
+            } catch (e: Exception) { JSONObject() }
+            val baseRaw = base.toString()
+            val ov = Overrides.get(ctx)
+            val keys = ov.keys()
+            while (keys.hasNext()) { val k = keys.next(); base.put(k, ov.get(k)) }
+            return Design(base, baseRaw)
         }
 
         private fun col(j: JSONObject, k: String, def: Long): Int =
@@ -75,4 +80,25 @@ class Design(j: JSONObject) {
             return (0 until a.length()).mapNotNull { a.optString(it).takeIf { s -> s.isNotBlank() } }
         }
     }
+}
+
+/** Settings changed on the phone, layered over the Studio design. */
+object Overrides {
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("settings", 0)
+
+    fun get(ctx: Context): JSONObject =
+        try { JSONObject(prefs(ctx).getString("overrides", "{}") ?: "{}") } catch (e: Exception) { JSONObject() }
+
+    fun put(ctx: Context, key: String, value: Any) {
+        val j = get(ctx).put(key, value)
+        prefs(ctx).edit().putString("overrides", j.toString()).putInt("ver", version(ctx) + 1).apply()
+    }
+
+    fun clear(ctx: Context) {
+        prefs(ctx).edit().remove("overrides").putInt("ver", version(ctx) + 1).apply()
+    }
+
+    fun bump(ctx: Context) { prefs(ctx).edit().putInt("ver", version(ctx) + 1).apply() }
+
+    fun version(ctx: Context): Int = prefs(ctx).getInt("ver", 0)
 }

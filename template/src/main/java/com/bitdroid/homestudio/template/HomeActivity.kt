@@ -68,6 +68,7 @@ class HomeActivity : Activity() {
     private lateinit var drawerList: AbsListView
     private var gestures: GestureDetector? = null
     private var started = false
+    private var settingsVer = -1
 
     private val pageViews = ArrayList<LinearLayout>()
     private val cells = ArrayList<FrameLayout>()
@@ -156,6 +157,7 @@ class HomeActivity : Activity() {
     }
 
     private fun start() {
+        settingsVer = Overrides.version(this)
         d = Design.load(this)
         store = LayoutStore(this, d)
         icons = Icons(resources, d)
@@ -223,6 +225,17 @@ class HomeActivity : Activity() {
         else registerReceiver(pkgReceiver, f)
 
         loadApps()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Came back from Settings with changes: rebuild with the new look.
+        if (started && Overrides.version(this) != settingsVer) recreate()
+    }
+
+    private fun openSettings() {
+        if (editMode) exitEdit()
+        startActivity(Intent(this, SettingsActivity::class.java))
     }
 
     override fun onDestroy() {
@@ -507,19 +520,21 @@ class HomeActivity : Activity() {
         fun chip(label: String, tag: String?, onClick: (() -> Unit)?): TextView = TextView(this).apply {
             text = label
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             gravity = Gravity.CENTER
+            maxLines = 1
             background = GradientDrawable().apply { cornerRadius = dp(20).toFloat(); setColor(0x33FFFFFF) }
-            setPadding(dp(14), dp(10), dp(14), dp(10))
+            setPadding(dp(11), dp(10), dp(11), dp(10))
             if (tag != null) { this.tag = tag; setOnDragListener(dropListener) }
             if (onClick != null) setOnClickListener { onClick() }
         }
         bar.addView(chip("Remove", "remove", null))
-        bar.addView(chip("App info", "info", null), LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
+        bar.addView(chip("App info", "info", null), LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(6) })
         bar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-        bar.addView(chip("+ Apps", null) { openDrawer(false) })
-        bar.addView(chip("Done", null) { exitEdit() }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
+        bar.addView(chip("Settings", null) { openSettings() })
+        bar.addView(chip("+ Apps", null) { openDrawer(false) }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(6) })
+        bar.addView(chip("Done", null) { exitEdit() }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(6) })
         return bar
     }
 
@@ -639,7 +654,21 @@ class HomeActivity : Activity() {
             })
             setOnEditorActionListener { _, _, _ -> filtered.firstOrNull()?.let { launch(it) }; true }
         }
-        col.addView(search, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        top.addView(search, LinearLayout.LayoutParams(0, -2, 1f))
+        top.addView(TextView(this).apply {
+            text = "⚙"
+            setTextColor(drawerText())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(if (d.darkText) 0x14000000 else 0x1FFFFFFF)
+            }
+            contentDescription = "Launcher settings"
+            setOnClickListener { closeDrawer(instant = true); openSettings() }
+        }, LinearLayout.LayoutParams(dp(50), dp(50)).apply { marginStart = dp(10) })
+        col.addView(top, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
 
         drawerList = if (d.drawerStyle == "list") ListView(this).apply { divider = null }
         else GridView(this).apply {
@@ -753,6 +782,7 @@ class HomeActivity : Activity() {
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(dp(2), dp(4), dp(2), dp(4))
         }
+        v.setOnTouchListener(pressFeedback)
         v.setOnClickListener { if (!editMode || slot == null) launch(a) }
         v.setOnLongClickListener {
             if (slot == null) {
@@ -778,12 +808,22 @@ class HomeActivity : Activity() {
         return v
     }
 
+    /** Little squish when you press an app. Doesn't eat the touch. */
+    private val pressFeedback = View.OnTouchListener { v, e ->
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> v.animate().scaleX(0.9f).scaleY(0.9f).setDuration(90).start()
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> v.animate().scaleX(1f).scaleY(1f).setDuration(160).start()
+        }
+        false
+    }
+
     private fun drawerRow(a: App): View {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(8), dp(10), dp(8), dp(10))
         }
+        row.setOnTouchListener(pressFeedback)
         row.setOnClickListener { launch(a) }
         row.setOnLongClickListener { startDrag(row, a.pkg, null); closeDrawer(instant = true); true }
         row.addView(ImageView(this).apply { setImageDrawable(icon(a)) }, LinearLayout.LayoutParams(dp(42), dp(42)))
